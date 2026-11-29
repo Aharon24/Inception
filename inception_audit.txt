@@ -1,0 +1,481 @@
+===== 42 INCEPTION PROJECT AUDIT =====
+Linux user: aharon
+Project: /mnt/c/Users/petro/OneDrive/Рабочий стол/Inception
+
+===== FILE: Makefile =====
+NAME = inception
+
+COMPOSE = sudo docker compose --env-file srcs/.env -f srcs/docker-compose.yml
+
+all: up
+
+build:
+	$(COMPOSE) build
+
+up:
+	$(COMPOSE) up -d --build
+
+down:
+	$(COMPOSE) down --remove-orphans
+
+logs:
+	$(COMPOSE) logs -f
+
+ps:
+	$(COMPOSE) ps
+
+clean:
+	$(COMPOSE) down --remove-orphans
+
+fclean:
+	$(COMPOSE) down --rmi all --remove-orphans
+
+re: fclean all
+
+.PHONY: all build up down logs ps clean fclean re
+
+===== FILE: README.md =====
+# Inception
+
+===== FILE: USER_DOC.md =====
+
+===== FILE: DEV_DOC.md =====
+
+===== FILE: .gitignore =====
+# Secrets
+/secrets/
+
+# Environment variables
+/srcs/.env
+===== FILE: srcs/.env =====
+MYSQL_DATABASE=wordpress
+MYSQL_USER=wp_user
+===== FILE: srcs/docker-compose.yml =====
+services:
+  mariadb:
+    image: mariadb:inception
+    build:
+      context: ./requirements/mariadb
+      dockerfile: Dockerfile
+    restart: always
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    secrets:
+      - db_password
+      - db_root_password
+    networks:
+      - inception
+
+  wordpress:
+    image: wordpress:inception
+    build:
+      context: ./requirements/wordpress
+      dockerfile: Dockerfile
+    depends_on:
+      - mariadb
+    restart: always
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_HOST: mariadb
+      WORDPRESS_URL: https://ahapetro.42.fr
+      WORDPRESS_TITLE: Inception
+      WORDPRESS_ADMIN_USER: ahapetro_wpadmin
+      WORDPRESS_ADMIN_EMAIL: petrosyan.aharon27@gmail.com
+    volumes:
+      - wordpress_data:/var/www/html
+    secrets:
+      - db_password
+      - wp_admin_password
+    networks:
+      - inception
+
+volumes:
+  mariadb_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/aharon/data/mariadb
+
+  wordpress_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/aharon/data/wordpress
+secrets:
+  db_password:
+    file: ../secrets/db_password.txt
+  db_root_password:
+    file: ../secrets/db_root_password.txt
+  wp_admin_password:
+    file: ../secrets/wp_admin_password.txt
+
+networks:
+  inception:
+    driver: bridge
+===== FILE: srcs/requirements/mariadb/.dockerignore =====
+
+===== FILE: srcs/requirements/mariadb/Dockerfile =====
+FROM debian:12.15-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends mariadb-server \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY conf/99-inception.cnf /etc/mysql/mariadb.conf.d/99-inception.cnf
+
+COPY tools/init.sh /usr/local/bin/init.sh
+
+RUN chmod 644 /etc/mysql/mariadb.conf.d/99-inception.cnf \
+    && chmod 755 /usr/local/bin/init.sh
+
+EXPOSE 3306
+
+ENTRYPOINT ["/usr/local/bin/init.sh"]
+===== FILE: srcs/requirements/mariadb/conf/99-inception.cnf =====
+[mysqld]
+
+port = 3306
+bind-address = 0.0.0.0
+
+===== FILE: srcs/requirements/mariadb/tools/init.sh =====
+#!/bin/sh
+
+set -e
+umask 077
+
+DATADIR="/var/lib/mysql"
+RUN_DIR="/run/mysqld"
+INIT_SOCKET="$RUN_DIR/mariadb-init.sock"
+INIT_MARKER="$DATADIR/.inception_initialized"
+ROOT_CLIENT_CNF="$RUN_DIR/root-client.cnf"
+
+DB_PASSWORD_FILE="/run/secrets/db_password"
+ROOT_PASSWORD_FILE="/run/secrets/db_root_password"
+
+# Check required environment variables
+: "${MYSQL_DATABASE:?MYSQL_DATABASE is not set}"
+: "${MYSQL_USER:?MYSQL_USER is not set}"
+
+# Allow only simple SQL identifiers
+case "$MYSQL_DATABASE" in
+    ''|*[!a-zA-Z0-9_]*)
+        echo "ERROR: Invalid MYSQL_DATABASE" >&2
+        exit 1
+        ;;
+esac
+
+case "$MYSQL_USER" in
+    ''|*[!a-zA-Z0-9_]*)
+        echo "ERROR: Invalid MYSQL_USER" >&2
+        exit 1
+        ;;
+esac
+
+# Read passwords from Docker secrets
+[ -s "$DB_PASSWORD_FILE" ] || {
+    echo "ERROR: DB password secret is missing" >&2
+    exit 1
+}
+
+[ -s "$ROOT_PASSWORD_FILE" ] || {
+    echo "ERROR: Root password secret is missing" >&2
+    exit 1
+}
+
+DB_PASSWORD=$(cat "$DB_PASSWORD_FILE")
+ROOT_PASSWORD=$(cat "$ROOT_PASSWORD_FILE")
+
+# Create required directories
+mkdir -p "$RUN_DIR" "$DATADIR"
+
+# Give MariaDB permissions
+chown -R mysql:mysql "$RUN_DIR" "$DATADIR"
+
+# Initialize system tables on first start
+if [ ! -d "$DATADIR/mysql" ]; then
+    echo "Initializing MariaDB..."
+
+    mariadb-install-db \
+        --user=mysql \
+        --datadir="$DATADIR" \
+        --skip-test-db
+fi
+
+# Configure database and users only once
+if [ ! -f "$INIT_MARKER" ]; then
+    echo "Configuring MariaDB..."
+
+    # Start temporary MariaDB server
+    mariadbd \
+        --user=mysql \
+        --datadir="$DATADIR" \
+        --skip-networking \
+        --socket="$INIT_SOCKET" \
+        --pid-file="$RUN_DIR/mariadb-init.pid" \
+        --console &
+
+    MYSQLD_PID=$!
+
+    # Wait until temporary server is ready
+    i=0
+    until mariadb-admin \
+        --protocol=socket \
+        --socket="$INIT_SOCKET" \
+        --user=root ping --silent >/dev/null 2>&1
+    do
+        i=$((i + 1))
+
+        if [ "$i" -ge 30 ]; then
+            echo "ERROR: MariaDB initialization server did not start" >&2
+            kill "$MYSQLD_PID" 2>/dev/null || true
+            wait "$MYSQLD_PID" 2>/dev/null || true
+            exit 1
+        fi
+
+        sleep 1
+    done
+
+    # Create database, user and permissions
+    mariadb \
+        --protocol=socket \
+        --socket="$INIT_SOCKET" \
+        --user=root <<SQL
+CREATE DATABASE IF NOT EXISTS \`$MYSQL_DATABASE\`;
+
+CREATE USER IF NOT EXISTS '$MYSQL_USER'@'%' IDENTIFIED BY '$DB_PASSWORD';
+
+ALTER USER '$MYSQL_USER'@'%' IDENTIFIED BY '$DB_PASSWORD';
+
+GRANT ALL PRIVILEGES ON \`$MYSQL_DATABASE\`.* TO '$MYSQL_USER'@'%';
+
+ALTER USER 'root'@'localhost' IDENTIFIED BY '$ROOT_PASSWORD';
+
+FLUSH PRIVILEGES;
+SQL
+
+    # Remember successful configuration
+    touch "$INIT_MARKER"
+    chown mysql:mysql "$INIT_MARKER"
+
+    # Create temporary secure client configuration
+    cat > "$ROOT_CLIENT_CNF" <<EOF
+[client]
+user=root
+password=$ROOT_PASSWORD
+protocol=socket
+socket=$INIT_SOCKET
+EOF
+
+    chmod 600 "$ROOT_CLIENT_CNF"
+
+    # Stop temporary MariaDB server
+    mariadb-admin \
+        --defaults-extra-file="$ROOT_CLIENT_CNF" \
+        shutdown
+
+    rm -f "$ROOT_CLIENT_CNF"
+
+    wait "$MYSQLD_PID" || true
+
+    echo "MariaDB configuration completed."
+fi
+
+# Start the main MariaDB server
+echo "Starting MariaDB..."
+
+exec mariadbd --user=mysql --console
+===== FILE: srcs/requirements/nginx/.dockerignore =====
+
+===== FILE: srcs/requirements/nginx/Dockerfile =====
+
+===== FILE: srcs/requirements/wordpress/.dockerignore =====
+
+===== FILE: srcs/requirements/wordpress/Dockerfile =====
+FROM debian:12.15-slim
+
+# Install PHP-FPM and required PHP extensions
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        tar \
+        php8.2-cli \
+        php8.2-fpm \
+        php8.2-mysql \
+        php8.2-curl \
+        php8.2-gd \
+        php8.2-mbstring \
+        php8.2-xml \
+        php8.2-zip \
+    && rm -rf /var/lib/apt/lists/*
+
+# Download WordPress source files
+RUN mkdir -p /usr/src/wordpress /var/www/html \
+    && curl -fsSL https://wordpress.org/latest.tar.gz \
+        -o /tmp/wordpress.tar.gz \
+    && tar -xzf /tmp/wordpress.tar.gz \
+        --strip-components=1 \
+        -C /usr/src/wordpress \
+    && rm /tmp/wordpress.tar.gz
+
+# Install WP-CLI
+RUN curl -fsSL \
+    https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
+    -o /usr/local/bin/wp \
+    && chmod 755 /usr/local/bin/wp
+
+# PHP-FPM configuration
+COPY conf/www.conf /etc/php/8.2/fpm/pool.d/www.conf
+
+# Startup script
+COPY tools/entrypoint.sh /usr/local/bin/wordpress-entrypoint.sh
+
+RUN chmod 755 /usr/local/bin/wordpress-entrypoint.sh
+
+WORKDIR /var/www/html
+
+EXPOSE 9000
+
+ENTRYPOINT ["/usr/local/bin/wordpress-entrypoint.sh"]
+
+===== FILE: srcs/requirements/wordpress/conf/www.conf =====
+[www]
+
+user = www-data
+group = www-data
+
+listen = 9000
+
+pm = dynamic
+pm.max_children = 10
+pm.start_servers = 2
+pm.min_spare_servers = 1
+pm.max_spare_servers = 3
+
+catch_workers_output = yes
+decorate_workers_output = no
+
+===== FILE: srcs/requirements/wordpress/tools/entrypoint.sh =====
+#!/bin/sh
+
+set -eu
+
+WP_PATH="/var/www/html"
+WP_SOURCE="/usr/src/wordpress"
+
+DB_PASSWORD_FILE="/run/secrets/db_password"
+WP_ADMIN_PASSWORD_FILE="/run/secrets/wp_admin_password"
+
+# Check required environment variables
+: "${MYSQL_DATABASE:?MYSQL_DATABASE is not set}"
+: "${MYSQL_USER:?MYSQL_USER is not set}"
+: "${WORDPRESS_URL:?WORDPRESS_URL is not set}"
+: "${WORDPRESS_TITLE:?WORDPRESS_TITLE is not set}"
+: "${WORDPRESS_ADMIN_USER:?WORDPRESS_ADMIN_USER is not set}"
+: "${WORDPRESS_ADMIN_EMAIL:?WORDPRESS_ADMIN_EMAIL is not set}"
+
+MYSQL_HOST="${MYSQL_HOST:-mariadb}"
+export MYSQL_HOST
+
+# Check required Docker secrets
+if [ ! -s "$DB_PASSWORD_FILE" ]; then
+    echo "ERROR: Database password secret is missing" >&2
+    exit 1
+fi
+
+if [ ! -s "$WP_ADMIN_PASSWORD_FILE" ]; then
+    echo "ERROR: WordPress admin password secret is missing" >&2
+    exit 1
+fi
+
+# Wait until MariaDB accepts connections
+echo "Waiting for MariaDB..."
+
+i=0
+
+until php -r '
+mysqli_report(MYSQLI_REPORT_OFF);
+
+$host = getenv("MYSQL_HOST");
+$database = getenv("MYSQL_DATABASE");
+$user = getenv("MYSQL_USER");
+$password = trim(file_get_contents("/run/secrets/db_password"));
+
+$conn = new mysqli($host, $user, $password, $database, 3306);
+
+if ($conn->connect_errno) {
+    exit(1);
+}
+
+$result = $conn->query("SELECT 1");
+$conn->close();
+
+if (!$result) {
+    exit(1);
+}
+' >/dev/null 2>&1
+do
+    i=$((i + 1))
+
+    if [ "$i" -ge 60 ]; then
+        echo "ERROR: MariaDB did not become ready in 60 seconds" >&2
+        exit 1
+    fi
+
+    sleep 1
+done
+
+echo "MariaDB is ready."
+
+# Prepare WordPress files
+mkdir -p "$WP_PATH"
+
+if [ ! -f "$WP_PATH/wp-load.php" ]; then
+    echo "Copying WordPress files..."
+    cp -a "$WP_SOURCE/." "$WP_PATH/"
+fi
+
+# Create wp-config.php if missing
+if [ ! -f "$WP_PATH/wp-config.php" ]; then
+    echo "Creating wp-config.php..."
+
+    wp --allow-root --path="$WP_PATH" config create \
+        --dbname="$MYSQL_DATABASE" \
+        --dbuser="$MYSQL_USER" \
+        --dbhost="$MYSQL_HOST:3306" \
+        --dbprefix=wp_ \
+        --skip-check \
+        --prompt=dbpass < "$DB_PASSWORD_FILE"
+fi
+
+# Install WordPress only on first initialization
+if wp --allow-root --path="$WP_PATH" core is-installed >/dev/null 2>&1; then
+    echo "WordPress is already installed. Skipping installation."
+else
+    echo "Installing WordPress..."
+
+    wp --allow-root --path="$WP_PATH" core install \
+        --url="$WORDPRESS_URL" \
+        --title="$WORDPRESS_TITLE" \
+        --admin_user="$WORDPRESS_ADMIN_USER" \
+        --admin_email="$WORDPRESS_ADMIN_EMAIL" \
+        --skip-email \
+        --prompt=admin_password < "$WP_ADMIN_PASSWORD_FILE"
+fi
+
+# Set permissions
+chown -R www-data:www-data "$WP_PATH"
+
+# Prepare PHP-FPM runtime directory
+mkdir -p /run/php
+
+# Start PHP-FPM in foreground
+echo "Starting PHP-FPM..."
+
+exec php-fpm8.2 --nodaemonize
