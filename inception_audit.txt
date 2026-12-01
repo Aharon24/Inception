@@ -1,8 +1,80 @@
-===== 42 INCEPTION PROJECT AUDIT =====
+==========================================
+42 INCEPTION - FULL PROJECT AUDIT
+==========================================
 Linux user: aharon
-Project: /mnt/c/Users/petro/OneDrive/Рабочий стол/Inception
+Project path: /mnt/c/Users/petro/OneDrive/Рабочий стол/Inception
+Date: Tue Dec  1 22:20:06 +04 2026
 
-===== FILE: Makefile =====
+========== DIRECTORY STRUCTURE ==========
+.
+├── .gitignore
+├── DEV_DOC.md
+├── Makefile
+├── README.md
+├── USER_DOC.md
+├── secrets
+│   ├── credentials.txt
+│   ├── db_password.next
+│   ├── db_password.txt
+│   ├── db_root_password.txt
+│   ├── wp_admin_password.next
+│   └── wp_admin_password.txt
+└── srcs
+    ├── .env
+    ├── docker-compose.yml
+    └── requirements
+        ├── mariadb
+        │   ├── .dockerignore
+        │   ├── Dockerfile
+        │   ├── conf
+        │   │   └── 99-inception.cnf
+        │   └── tools
+        │       └── init.sh
+        ├── nginx
+        │   ├── .dockerignore
+        │   ├── Dockerfile
+        │   ├── conf
+        │   └── tools
+        ├── tools
+        └── wordpress
+            ├── .dockerignore
+            ├── Dockerfile
+            ├── conf
+            │   └── www.conf
+            └── tools
+                └── entrypoint.sh
+
+13 directories, 23 files
+
+========== GIT STATUS ==========
+## main...origin/main
+ M inception_audit.txt
+
+========== SECRETS FILE NAMES ==========
+credentials.txt
+db_password.next
+db_password.txt
+db_root_password.txt
+wp_admin_password.next
+wp_admin_password.txt
+
+
+==========================================
+FILE: ./.gitignore
+==========================================
+# Secrets
+/secrets/
+
+# Environment variables
+/srcs/.env
+==========================================
+FILE: ./DEV_DOC.md
+==========================================
+[EMPTY FILE]
+
+==========================================
+FILE: ./Makefile
+==========================================
 NAME = inception
 
 COMPOSE = sudo docker compose --env-file srcs/.env -f srcs/docker-compose.yml
@@ -34,23 +106,25 @@ re: fclean all
 
 .PHONY: all build up down logs ps clean fclean re
 
-===== FILE: README.md =====
+==========================================
+FILE: ./README.md
+==========================================
 # Inception
 
-===== FILE: USER_DOC.md =====
+==========================================
+FILE: ./USER_DOC.md
+==========================================
+[EMPTY FILE]
 
-===== FILE: DEV_DOC.md =====
-
-===== FILE: .gitignore =====
-# Secrets
-/secrets/
-
-# Environment variables
-/srcs/.env
-===== FILE: srcs/.env =====
+==========================================
+FILE: ./srcs/.env
+==========================================
+[Sensitive variables are redacted]
 MYSQL_DATABASE=wordpress
 MYSQL_USER=wp_user
-===== FILE: srcs/docker-compose.yml =====
+==========================================
+FILE: ./srcs/docker-compose.yml
+==========================================
 services:
   mariadb:
     image: mariadb:inception
@@ -118,9 +192,14 @@ secrets:
 networks:
   inception:
     driver: bridge
-===== FILE: srcs/requirements/mariadb/.dockerignore =====
+==========================================
+FILE: ./srcs/requirements/mariadb/.dockerignore
+==========================================
+[EMPTY FILE]
 
-===== FILE: srcs/requirements/mariadb/Dockerfile =====
+==========================================
+FILE: ./srcs/requirements/mariadb/Dockerfile
+==========================================
 FROM debian:12.15-slim
 
 RUN apt-get update \
@@ -137,13 +216,17 @@ RUN chmod 644 /etc/mysql/mariadb.conf.d/99-inception.cnf \
 EXPOSE 3306
 
 ENTRYPOINT ["/usr/local/bin/init.sh"]
-===== FILE: srcs/requirements/mariadb/conf/99-inception.cnf =====
+==========================================
+FILE: ./srcs/requirements/mariadb/conf/99-inception.cnf
+==========================================
 [mysqld]
 
 port = 3306
 bind-address = 0.0.0.0
 
-===== FILE: srcs/requirements/mariadb/tools/init.sh =====
+==========================================
+FILE: ./srcs/requirements/mariadb/tools/init.sh
+==========================================
 #!/bin/sh
 
 set -e
@@ -290,13 +373,24 @@ fi
 echo "Starting MariaDB..."
 
 exec mariadbd --user=mysql --console
-===== FILE: srcs/requirements/nginx/.dockerignore =====
+==========================================
+FILE: ./srcs/requirements/nginx/.dockerignore
+==========================================
+[EMPTY FILE]
 
-===== FILE: srcs/requirements/nginx/Dockerfile =====
+==========================================
+FILE: ./srcs/requirements/nginx/Dockerfile
+==========================================
+[EMPTY FILE]
 
-===== FILE: srcs/requirements/wordpress/.dockerignore =====
+==========================================
+FILE: ./srcs/requirements/wordpress/.dockerignore
+==========================================
+[EMPTY FILE]
 
-===== FILE: srcs/requirements/wordpress/Dockerfile =====
+==========================================
+FILE: ./srcs/requirements/wordpress/Dockerfile
+==========================================
 FROM debian:12.15-slim
 
 # Install PHP-FPM and required PHP extensions
@@ -344,7 +438,9 @@ EXPOSE 9000
 
 ENTRYPOINT ["/usr/local/bin/wordpress-entrypoint.sh"]
 
-===== FILE: srcs/requirements/wordpress/conf/www.conf =====
+==========================================
+FILE: ./srcs/requirements/wordpress/conf/www.conf
+==========================================
 [www]
 
 user = www-data
@@ -361,7 +457,9 @@ pm.max_spare_servers = 3
 catch_workers_output = yes
 decorate_workers_output = no
 
-===== FILE: srcs/requirements/wordpress/tools/entrypoint.sh =====
+==========================================
+FILE: ./srcs/requirements/wordpress/tools/entrypoint.sh
+==========================================
 #!/bin/sh
 
 set -eu

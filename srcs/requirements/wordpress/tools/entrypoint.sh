@@ -7,6 +7,7 @@ WP_SOURCE="/usr/src/wordpress"
 
 DB_PASSWORD_FILE="/run/secrets/db_password"
 WP_ADMIN_PASSWORD_FILE="/run/secrets/wp_admin_password"
+WP_USER_PASSWORD_FILE="/run/secrets/wp_user_password"
 
 # Check required environment variables
 : "${MYSQL_DATABASE:?MYSQL_DATABASE is not set}"
@@ -15,6 +16,8 @@ WP_ADMIN_PASSWORD_FILE="/run/secrets/wp_admin_password"
 : "${WORDPRESS_TITLE:?WORDPRESS_TITLE is not set}"
 : "${WORDPRESS_ADMIN_USER:?WORDPRESS_ADMIN_USER is not set}"
 : "${WORDPRESS_ADMIN_EMAIL:?WORDPRESS_ADMIN_EMAIL is not set}"
+: "${WORDPRESS_USER:?WORDPRESS_USER is not set}"
+: "${WORDPRESS_USER_EMAIL:?WORDPRESS_USER_EMAIL is not set}"
 
 MYSQL_HOST="${MYSQL_HOST:-mariadb}"
 export MYSQL_HOST
@@ -27,6 +30,11 @@ fi
 
 if [ ! -s "$WP_ADMIN_PASSWORD_FILE" ]; then
     echo "ERROR: WordPress admin password secret is missing" >&2
+    exit 1
+fi
+
+if [ ! -s "$WP_USER_PASSWORD_FILE" ]; then
+    echo "ERROR: WordPress user password secret is missing" >&2
     exit 1
 fi
 
@@ -101,9 +109,14 @@ else
         --title="$WORDPRESS_TITLE" \
         --admin_user="$WORDPRESS_ADMIN_USER" \
         --admin_email="$WORDPRESS_ADMIN_EMAIL" \
-        --skip-email \
-        --prompt=admin_password < "$WP_ADMIN_PASSWORD_FILE"
+        --skip-email >/dev/null
 fi
+
+# Create or update WordPress users
+echo "Synchronizing WordPress users..."
+
+wp --allow-root --path="$WP_PATH" eval-file \
+    /usr/local/bin/manage-users.php
 
 # Set permissions
 chown -R www-data:www-data "$WP_PATH"

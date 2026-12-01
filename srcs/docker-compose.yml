@@ -8,11 +8,11 @@ services:
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE}
       MYSQL_USER: ${MYSQL_USER}
-    volumes:
-      - mariadb_data:/var/lib/mysql
     secrets:
       - db_password
       - db_root_password
+    volumes:
+      - mariadb_data:/var/lib/mysql
     networks:
       - inception
 
@@ -21,22 +21,42 @@ services:
     build:
       context: ./requirements/wordpress
       dockerfile: Dockerfile
+    restart: always
     depends_on:
       - mariadb
-    restart: always
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE}
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_HOST: mariadb
-      WORDPRESS_URL: https://ahapetro.42.fr
-      WORDPRESS_TITLE: Inception
-      WORDPRESS_ADMIN_USER: ahapetro_wpadmin
-      WORDPRESS_ADMIN_EMAIL: petrosyan.aharon27@gmail.com
-    volumes:
-      - wordpress_data:/var/www/html
+      WORDPRESS_URL: https://${DOMAIN_NAME}
+      WORDPRESS_TITLE: ${WORDPRESS_TITLE}
+      WORDPRESS_ADMIN_USER: ${WORDPRESS_ADMIN_USER}
+      WORDPRESS_ADMIN_EMAIL: ${WORDPRESS_ADMIN_EMAIL}
+      WORDPRESS_USER: ${WORDPRESS_USER}
+      WORDPRESS_USER_EMAIL: ${WORDPRESS_USER_EMAIL}
     secrets:
       - db_password
       - wp_admin_password
+      - wp_user_password
+    volumes:
+      - wordpress_data:/var/www/html
+    networks:
+      - inception
+
+  nginx:
+    image: nginx:inception
+    build:
+      context: ./requirements/nginx
+      dockerfile: Dockerfile
+    restart: always
+    depends_on:
+      - wordpress
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME}
+    ports:
+      - "443:443"
+    volumes:
+      - wordpress_data:/var/www/html:ro
     networks:
       - inception
 
@@ -46,22 +66,27 @@ volumes:
     driver_opts:
       type: none
       o: bind
-      device: /home/aharon/data/mariadb
+      device: ${DATA_PATH}/mariadb
 
   wordpress_data:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: /home/aharon/data/wordpress
-secrets:
-  db_password:
-    file: ../secrets/db_password.txt
-  db_root_password:
-    file: ../secrets/db_root_password.txt
-  wp_admin_password:
-    file: ../secrets/wp_admin_password.txt
+      device: ${DATA_PATH}/wordpress
 
 networks:
   inception:
     driver: bridge
+
+secrets:
+  db_password:
+    file: ../secrets/db_password.txt
+
+  db_root_password:
+    file: ../secrets/db_root_password.txt
+
+  wp_admin_password:
+    file: ../secrets/wp_admin_password.txt
+  wp_user_password:
+    file: ../secrets/wp_user_password.txt

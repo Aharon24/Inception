@@ -36,6 +36,7 @@ COPY conf/www.conf /etc/php/8.2/fpm/pool.d/www.conf
 
 # Startup script
 COPY tools/entrypoint.sh /usr/local/bin/wordpress-entrypoint.sh
+COPY tools/manage-users.php /usr/local/bin/manage-users.php
 
 RUN chmod 755 /usr/local/bin/wordpress-entrypoint.sh
 
