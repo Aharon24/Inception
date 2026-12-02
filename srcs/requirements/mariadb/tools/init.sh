@@ -49,7 +49,7 @@ ROOT_PASSWORD=$(cat "$ROOT_PASSWORD_FILE")
 mkdir -p "$RUN_DIR" "$DATADIR"
 
 # Give MariaDB permissions
-chown -R mysql:mysql "$RUN_DIR" "$DATADIR"
+chown mysql:mysql "$RUN_DIR" "$DATADIR"
 
 # Initialize system tables on first start
 if [ ! -d "$DATADIR/mysql" ]; then
